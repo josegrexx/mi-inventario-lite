@@ -304,6 +304,22 @@
       .gate .seg { margin-bottom: 14px; }
       .gate .field { margin-bottom: 11px; }
       body.gate-open { overflow: hidden; }
+      .forgot-row { text-align: center; margin-top: 12px; }
+      .forgot-link {
+        border: none; background: none; color: var(--denim); font-weight: 700; font-size: .9rem;
+        padding: 6px 8px; min-height: 2.25rem; text-decoration: underline; text-underline-offset: 3px;
+      }
+      .recover-box {
+        margin-top: 14px; border: 1px solid var(--line); border-top: 3px solid var(--stitch);
+        background: var(--surface-2); border-radius: 12px; padding: 14px;
+      }
+      .recover-box h2 { font-size: 1.02rem; font-weight: 800; margin: 0 0 6px; }
+      .recover-box p { margin: 0 0 12px; }
+      .okbox {
+        display: none; background: var(--ok-soft); color: var(--ok); border-radius: 10px;
+        padding: 10px 12px; font-size: .9rem; font-weight: 600; margin-bottom: 10px; line-height: 1.5;
+      }
+      .okbox.show { display: block; }
 
       /* ---------- Modal y toast ---------- */
       .modal-back {
@@ -353,7 +369,29 @@
             <button type="submit" class="btn btn-primary" id="authSubmit">Entrar</button>
           </div>
           <p class="hint" id="authBusy" hidden>Conectando con tu cuenta…</p>
+          <div class="forgot-row" id="authForgotRow">
+            <button type="button" class="forgot-link" id="authForgotBtn">¿Olvidaste tu contraseña? · Recuperar cuenta</button>
+          </div>
         </form>
+        <div class="recover-box" id="recoverBox" hidden>
+          <h2>Recuperar cuenta</h2>
+          <p>Escribe el correo de tu cuenta y te enviaremos un correo para restablecer tu contraseña. Es la misma cuenta de la versión completa.</p>
+          <div class="okbox" id="recoverOk" role="status"></div>
+          <div class="err" id="recoverErr" role="alert"></div>
+          <form id="recoverForm" novalidate>
+            <div class="field">
+              <label class="flabel" for="recoverEmail">Correo electrónico</label>
+              <input type="email" id="recoverEmail" autocomplete="email" inputmode="email" placeholder="tutienda@gmail.com" />
+            </div>
+            <div class="form-actions">
+              <button type="submit" class="btn btn-primary" id="recoverSubmit">Enviar correo de recuperación</button>
+            </div>
+            <p class="hint" id="recoverBusy" hidden>Enviando el correo…</p>
+            <div class="form-actions">
+              <button type="button" class="btn btn-ghost" id="recoverCancel" style="flex:1 1 auto;">Volver a entrar</button>
+            </div>
+          </form>
+        </div>
         <button type="button" class="btn btn-ghost" id="authOfflineBtn" hidden style="width:100%; margin-top:10px;">Entrar sin cuenta (solo este teléfono)</button>
       </div>
     </div>
@@ -1830,7 +1868,13 @@
           setSyncStatus("Datos actualizados desde la nube");
         });
       }
-      function showAuthGate() { $("authGate").hidden = false; refreshGateChrome(); }
+      function showAuthGate() {
+        var rBox = $("recoverBox"); if (rBox) rBox.hidden = true;
+        var rOk = $("recoverOk"); if (rOk) { rOk.textContent = ""; rOk.classList.remove("show"); }
+        hideErr("recoverErr");
+        setRecoverBusy(false);
+        $("authGate").hidden = false; refreshGateChrome();
+      }
       function hideAuthGate() { $("authGate").hidden = true; refreshGateChrome(); }
       function unlockApp() {
         hideAuthGate();
@@ -1911,10 +1955,67 @@
           ? "Crea tu cuenta con tu <strong>correo electrónico</strong> y una contraseña. Desde ahí entras siempre con ese correo y tu contraseña, desde cualquier teléfono."
           : "Entra con tu <strong>correo electrónico</strong> y tu contraseña. Tus productos, ventas y pedidos se guardan en tu cuenta en la nube, para verlos desde cualquier teléfono.";
         $("authPass").setAttribute("autocomplete", mode === "registro" ? "new-password" : "current-password");
+        var forgotRow = $("authForgotRow"); if (forgotRow) forgotRow.hidden = mode === "registro";
+        var rBox = $("recoverBox"); if (rBox) rBox.hidden = true;
+        var rOk = $("recoverOk"); if (rOk) { rOk.textContent = ""; rOk.classList.remove("show"); }
+        hideErr("recoverErr");
         hideErr("authErr");
+      }
+      function setRecoverBusy(b) {
+        var s = $("recoverSubmit"); if (s) s.disabled = b;
+        var busy = $("recoverBusy"); if (busy) busy.hidden = !b;
+      }
+      function recoverErrorMsg(err) {
+        var c = err && err.code ? err.code : "";
+        if (c === "auth/user-not-found") return "No hay una cuenta con ese correo. Revisa que esté bien escrito o crea una cuenta nueva con «Crear cuenta».";
+        if (c === "auth/invalid-email" || c === "auth/missing-email") return "Ese correo no se ve válido. Escríbelo completo, ej.: tutienda@gmail.com.";
+        if (c === "auth/network-request-failed") return "Sin conexión a internet: no se pudo enviar el correo. Revisa tu conexión e inténtalo de nuevo.";
+        if (c === "auth/too-many-requests") return "Demasiados intentos seguidos. Espera unos minutos e inténtalo de nuevo.";
+        if (c === "auth/operation-not-allowed") return "El acceso aún no está activado en el proyecto. Activa «Correo electrónico/contraseña» en Firebase Authentication.";
+        if (c === "auth/user-disabled") return "Esta cuenta está desactivada. Revisa el proyecto en Firebase Authentication.";
+        return authErrorMsg(err);
+      }
+      function openRecoverBox() {
+        var box = $("recoverBox"); if (!box) return;
+        var fromLogin = String($("authEmail").value || "").trim();
+        if (fromLogin) $("recoverEmail").value = fromLogin;
+        var ok = $("recoverOk"); if (ok) { ok.textContent = ""; ok.classList.remove("show"); }
+        hideErr("recoverErr");
+        hideErr("authErr");
+        box.hidden = false;
+        var input = $("recoverEmail");
+        if (input) { try { input.focus(); } catch (e) {} }
+      }
+      function closeRecoverBox() {
+        var box = $("recoverBox"); if (box) box.hidden = true;
+        setRecoverBusy(false);
       }
       $("authModeLogin").addEventListener("click", function () { setAuthMode("entrar"); });
       $("authModeRegister").addEventListener("click", function () { setAuthMode("registro"); });
+      $("authForgotBtn").addEventListener("click", openRecoverBox);
+      $("recoverCancel").addEventListener("click", closeRecoverBox);
+      $("recoverForm").addEventListener("submit", function (e) {
+        e.preventDefault();
+        hideErr("recoverErr");
+        var ok = $("recoverOk"); if (ok) { ok.textContent = ""; ok.classList.remove("show"); }
+        if (!window.firebase || !firebase.auth) { showErr("recoverErr", "El acceso a la cuenta no cargó. Revisa tu conexión a internet y recarga la página."); return; }
+        var email = String($("recoverEmail").value || "").trim();
+        if (!isValidEmail(email)) { showErr("recoverErr", "Escribe tu correo electrónico completo (ej.: tutienda@gmail.com)."); $("recoverEmail").focus(); return; }
+        setRecoverBusy(true);
+        firebase.auth().sendPasswordResetEmail(email).then(function () {
+          setRecoverBusy(false);
+          if (!$("authEmail").value) $("authEmail").value = email;
+          var box = $("recoverOk");
+          if (box) {
+            box.innerHTML = "Correo enviado a <strong>" + esc(email) + "</strong>.<br />Revisa tu <strong>bandeja de entrada</strong> (y la carpeta de spam o correo no deseado) y sigue el enlace de ese correo para crear una contraseña nueva. Después vuelve aquí y entra con tu correo y la contraseña nueva.";
+            box.classList.add("show");
+          }
+          toast("Correo de recuperación enviado");
+        }).catch(function (err) {
+          setRecoverBusy(false);
+          showErr("recoverErr", recoverErrorMsg(err));
+        });
+      });
       $("authForm").addEventListener("submit", function (e) {
         e.preventDefault(); hideErr("authErr");
         if (!window.firebase || !firebase.auth) { showErr("authErr", "El acceso a la cuenta no cargó. Revisa tu conexión a internet y recarga la página."); return; }
