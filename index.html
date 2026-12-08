@@ -82,7 +82,8 @@
       .store-head img.logo { width: 46px; height: 46px; border-radius: 10px; object-fit: cover; background: #fff; flex: none; }
       .store-name { font-size: 1.3rem; font-weight: 800; letter-spacing: .01em; line-height: 1.15; }
       .store-sub { font-size: .85rem; opacity: .85; }
-      .store-lite { margin-left: auto; flex: none; font-size: .72rem; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; background: var(--stitch); color: #fff; border-radius: 999px; padding: 4px 10px; }
+      .store-lite { margin-left: auto; flex: none; font-size: .72rem; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; background: var(--stitch); color: #fff; border: none; border-radius: 999px; padding: 4px 12px; min-height: 2rem; }
+      .store-lite .chev { letter-spacing: 0; font-size: .68rem; margin-left: 2px; }
       .today-line { max-width: 720px; margin: 6px auto 0; font-size: .82rem; opacity: .8; text-transform: capitalize; }
 
       /* ---------- Franja de tipo de cambio ---------- */
@@ -321,6 +322,29 @@
       }
       .okbox.show { display: block; }
 
+      /* ---------- Selector de versión (Lite / Pro) ---------- */
+      .version-options { display: grid; gap: 10px; margin-top: 4px; }
+      .version-card {
+        display: block; width: 100%; text-align: left; text-decoration: none;
+        color: var(--ink); background: var(--surface); border: 1.5px solid var(--line);
+        border-radius: 14px; padding: 14px; font: inherit; cursor: pointer;
+      }
+      .version-card:hover { border-color: var(--denim); }
+      .version-card:focus-visible { outline: 2px solid var(--denim); outline-offset: 2px; border-color: var(--denim); }
+      .version-card.is-current { border-color: var(--stitch); background: var(--stitch-soft); }
+      .version-card .v-top { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
+      .version-card .v-title { font-size: 1.1rem; font-weight: 800; }
+      .version-card .v-badge {
+        margin-left: auto; flex: none; font-size: .68rem; font-weight: 800; letter-spacing: .1em;
+        text-transform: uppercase; background: var(--stitch); color: #fff; border-radius: 999px; padding: 3px 9px;
+      }
+      .version-card .v-badge-pro { background: var(--denim); color: #fff; }
+      @media (prefers-color-scheme: dark) { .version-card .v-badge-pro { color: #0a1622; } }
+      .version-card .v-desc { display: block; color: var(--muted); font-size: .88rem; line-height: 1.45; }
+      .version-card .v-action { display: block; margin-top: 10px; font-weight: 800; font-size: .9rem; color: var(--denim); }
+      @media (prefers-color-scheme: dark) { .version-card .v-action { color: var(--ink); } }
+      .version-note { margin-top: 12px !important; margin-bottom: 0 !important; font-size: .82rem !important; text-align: center; }
+
       /* ---------- Modal y toast ---------- */
       .modal-back {
         position: fixed; inset: 0; z-index: 70; background: rgba(10, 22, 38, .55);
@@ -431,6 +455,28 @@
       </div>
     </div>
 
+    <!-- ============ Puerta de versión (Lite / Pro) ============ -->
+    <div class="gate" id="versionGate" hidden>
+      <div class="gate-card">
+        <h1>¿Qué versión quieres usar?</h1>
+        <p>Las dos versiones usan tu misma cuenta y los mismos datos. Elige la que prefieras; puedes cambiar cuando quieras desde <strong>Inventario · Cambiar versión</strong>.</p>
+        <div class="version-options">
+          <button type="button" class="version-card is-current" id="versionLiteBtn">
+            <span class="v-top"><span class="v-title">Versión Lite</span><span class="v-badge">Actual</span></span>
+            <span class="v-desc">La simple y rápida, con lo esencial: Productos, Ventas, Pedidos e Inventario. Es la versión en la que estás ahora.</span>
+            <span class="v-action">Quedarme en la Lite</span>
+          </button>
+          <a class="version-card" id="versionProBtn" href="https://josegrexx.github.io/mi-inventario/">
+            <span class="v-top"><span class="v-title">Versión Pro</span><span class="v-badge v-badge-pro">Completa</span></span>
+            <span class="v-desc">La app completa, con todas las secciones: además de lo de la Lite, tiene Clientes, Gastos, Proveedores y más.</span>
+            <span class="v-action">Ir a la Versión Pro</span>
+          </a>
+        </div>
+        <button type="button" class="btn btn-ghost" id="versionGateCancel" hidden style="width:100%; margin-top:12px;">Volver</button>
+        <p class="version-note">Entrarás a la Pro con el mismo correo y contraseña.</p>
+      </div>
+    </div>
+
     <!-- ============ Encabezado ============ -->
     <header class="store-head">
       <div class="row">
@@ -439,7 +485,7 @@
           <div class="store-name" id="storeNameTop">Mi tienda</div>
           <div class="store-sub" id="storePhoneTop" hidden>Tel. <span id="storePhoneTopNum"></span></div>
         </div>
-        <span class="store-lite">Lite</span>
+        <button type="button" class="store-lite" id="versionBadgeBtn" aria-label="Cambiar versión: estás en la versión Lite, toca para elegir Lite o Pro">Lite <span class="chev" aria-hidden="true">▾</span></button>
       </div>
       <div class="today-line" id="todayLabel"></div>
     </header>
@@ -684,9 +730,9 @@
             <button type="button" class="btn btn-ghost btn-small" id="signOutBtn" hidden>Cerrar sesión</button>
           </div>
           <div class="form-actions" style="margin-top:10px;">
-            <a class="btn btn-stitch" href="https://josegrexx.github.io/mi-inventario/" target="_blank" rel="noopener noreferrer" style="flex:1 1 auto; text-decoration:none;">Versión Pro · abrir la app completa</a>
+            <button type="button" class="btn btn-stitch" id="changeVersionBtn" style="flex:1 1 auto;">Cambiar versión</button>
           </div>
-          <div class="sync-line">La versión Pro tiene todas las secciones (Clientes, Gastos, Proveedores y más). Entra con la misma cuenta: son los mismos datos.</div>
+          <div class="sync-line">Estás usando la <strong>versión Lite</strong>. Con «Cambiar versión» eliges entre la Lite y la Pro (la app completa, con Clientes, Gastos, Proveedores y más). Son la misma cuenta y los mismos datos.</div>
         </div>
 
         <h2 class="sec-title">Existencias</h2>
@@ -1744,10 +1790,42 @@
       /* ================= Puerta de la tienda ================= */
       var storeGateEditing = false;
       function refreshGateChrome() {
-        var anyOpen = !$("authGate").hidden || !$("migrateGate").hidden || !$("storeGate").hidden;
+        var anyOpen = !$("authGate").hidden || !$("migrateGate").hidden || !$("storeGate").hidden || !$("versionGate").hidden;
         document.body.classList.toggle("gate-open", anyOpen);
         $("storeGateCancel").hidden = !storeGateEditing;
       }
+
+      /* ================= Selector de versión (Lite / Pro) =================
+         Al entrar (después de iniciar sesión) se pregunta qué versión usar:
+         la Lite se queda en esta app y la Pro abre la app completa. La
+         elección vale solo para esta sesión: al volver a entrar se pregunta
+         de nuevo. Desde Inventario («Cambiar versión») o tocando el sello
+         «Lite» del encabezado se reabre la pantalla cuando se quiera. */
+      var versionChosen = false;
+      var pendingUnlock = false;
+      function openVersionGate() {
+        $("versionGateCancel").hidden = pendingUnlock;
+        $("versionGate").hidden = false;
+        refreshGateChrome();
+      }
+      function closeVersionGate() { $("versionGate").hidden = true; refreshGateChrome(); }
+      function finishUnlock() {
+        pendingUnlock = false;
+        closeVersionGate();
+        paintAccount();
+        paintStoreName();
+        renderAll();
+        if (!getStoreName()) openStoreGate(false);
+      }
+      $("versionLiteBtn").addEventListener("click", function () {
+        versionChosen = true;
+        if (pendingUnlock) { finishUnlock(); }
+        else { closeVersionGate(); }
+        toast("Versión Lite: te quedas en esta versión");
+      });
+      $("versionGateCancel").addEventListener("click", closeVersionGate);
+      $("changeVersionBtn").addEventListener("click", openVersionGate);
+      $("versionBadgeBtn").addEventListener("click", openVersionGate);
       function openStoreGate(editing) {
         storeGateEditing = !!editing;
         $("storeGateTitle").textContent = editing ? "Editar tienda" : "¿Cómo se llama tu tienda?";
@@ -1869,6 +1947,7 @@
         });
       }
       function showAuthGate() {
+        $("versionGate").hidden = true;
         var rBox = $("recoverBox"); if (rBox) rBox.hidden = true;
         var rOk = $("recoverOk"); if (rOk) { rOk.textContent = ""; rOk.classList.remove("show"); }
         hideErr("recoverErr");
@@ -1882,7 +1961,12 @@
         paintAccount();
         paintStoreName();
         renderAll();
-        if (!getStoreName()) openStoreGate(false);
+        if (!versionChosen) {
+          pendingUnlock = true;
+          openVersionGate();
+          return;
+        }
+        finishUnlock();
       }
       function showMigrateGate() {
         hideAuthGate();
@@ -1893,7 +1977,9 @@
         setAuthBusy(false);
         if (!user) {
           cloud.user = null; cloud.ref = null; cloud.subscribed = false;
+          versionChosen = false; pendingUnlock = false;
           $("migrateGate").hidden = true;
+          $("versionGate").hidden = true;
           paintAccount();
           showAuthGate();
           return;
