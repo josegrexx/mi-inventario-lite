@@ -164,6 +164,7 @@ nav.tabs .badge.badge-danger{background:var(--danger)}
   <div class="gate-card">
     <h1 id="authTitle">Entra a tu inventario</h1>
     <p id="authIntro">Entra con tu <strong>correo electrónico</strong> y tu contraseña. Tus datos se guardan en tu cuenta en la nube.</p>
+    <p class="hint" id="authRestoring" hidden>Restaurando tu sesión…</p>
     <div class="seg" role="group" aria-label="Entrar o crear cuenta">
       <button type="button" id="authModeLogin" aria-pressed="true">Ya tengo cuenta</button>
       <button type="button" id="authModeRegister" aria-pressed="false">Crear cuenta</button>
@@ -736,9 +737,11 @@ function showOnly(id){gates.forEach(function(g){$(g).hidden=g!==id});refreshGate
 
 /* Versión */
 var versionChosen=false, pendingUnlock=false;
+try{versionChosen=sessionStorage.getItem("mi-inventario-version")==="lite"}catch(e){} /* la elección dura toda la sesión del navegador: no se repite en cada carga */
+function markVersionChosen(){versionChosen=true;try{sessionStorage.setItem("mi-inventario-version","lite")}catch(e){}}
 function openVersionGate(){showOnly("versionGate");refreshGateChrome()}
 function finishUnlock(){pendingUnlock=false;hideAllGates();paintAccount();paintStore();renderAll();if(!getStoreName())openStoreGate(false)}
-$("versionLiteBtn").addEventListener("click",function(){versionChosen=true;if(pendingUnlock)finishUnlock();else hideAllGates();toast("Versión Lite: te quedas en esta versión")});
+$("versionLiteBtn").addEventListener("click",function(){markVersionChosen();if(pendingUnlock)finishUnlock();else hideAllGates();toast("Versión Lite: te quedas en esta versión")});
 $("versionGateCancel").addEventListener("click",function(){hideAllGates()});
 $("changeVersionBtn").addEventListener("click",openVersionGate);
 $("versionBadgeBtn").addEventListener("click",openVersionGate);
@@ -758,6 +761,9 @@ $("editStoreBtn").addEventListener("click",function(){openStoreGate(true)});
 var FB_CONFIG={apiKey:"AIzaSyDbYnk8cLfs9ds6hinTSYBPWlQ-Z_QN0Vo",authDomain:"mi-inventario-a043f.firebaseapp.com",databaseURL:"https://mi-inventario-a043f-default-rtdb.firebaseio.com",projectId:"mi-inventario-a043f",storageBucket:"mi-inventario-a043f.firebasestorage.app",messagingSenderId:"246224153576",appId:"1:246224153576:web:ac1f3a65901495fa31125d"};
 var cloud={user:null,ref:null,subscribed:false,applying:false,timer:null,mode:"entrar",dirty:false};
 var entryUid=null; /* el flujo de entrada corre una sola vez por sesión y cuenta */
+var explicitSignOut=false; /* true solo cuando el usuario toca «Cerrar sesión» */
+var authRestoring=false;
+function setAuthRestoring(on){authRestoring=on;var r=$("authRestoring");if(r)r.hidden=!on;var seg=$("authModeLogin").parentElement;if(seg)seg.style.display=on?"none":"";$("authForm").style.display=on?"none":"";if(on)hideErr("authErr")}
 var OWNER_KEY="mi-inventario-owner-v1";
 function localOwner(){try{return String(localStorage.getItem(OWNER_KEY)||"")}catch(e){return""}}
 function setLocalOwner(u){try{if(u)localStorage.setItem(OWNER_KEY,u);else localStorage.removeItem(OWNER_KEY)}catch(e){}}
@@ -778,7 +784,11 @@ function subscribeCloud(){if(!cloud.ref||cloud.subscribed)return;cloud.subscribe
 function unlockApp(){hideAllGates();paintAccount();paintStore();renderAll();if(!versionChosen){pendingUnlock=true;openVersionGate();return}finishUnlock()}
 function onUser(user){
   setAuthBusy(false);
-  if(!user){entryUid=null;cloud.user=null;cloud.ref=null;cloud.subscribed=false;versionChosen=false;pendingUnlock=false;paintAccount();var rb=$("recoverBox");if(rb)rb.hidden=true;showOnly("authGate");return}
+  if(authRestoring)setAuthRestoring(false);
+  if(!user){
+    if(entryUid&&!explicitSignOut)return; /* aviso vacío pasajero de Firebase: la entrada ya hecha no se tumba ni se vuelve a pedir */
+    explicitSignOut=false;
+    entryUid=null;cloud.user=null;cloud.ref=null;cloud.subscribed=false;versionChosen=false;try{sessionStorage.removeItem("mi-inventario-version")}catch(e){}pendingUnlock=false;paintAccount();var rb=$("recoverBox");if(rb)rb.hidden=true;showOnly("authGate");return}
   if(entryUid===user.uid){cloud.user=user;paintAccount();return} /* aviso repetido: no repetir puertas */
   entryUid=user.uid;cloud.user=user;cloud.ref=firebase.database().ref("users/"+user.uid);subscribeCloud();
   var decided=false;
@@ -805,13 +815,15 @@ $("authForm").addEventListener("submit",function(e){e.preventDefault();hideErr("
 $("authOfflineBtn").addEventListener("click",function(){unlockApp();toast("Sin cuenta: los datos se guardan solo en este teléfono")});
 $("migrateUpload").addEventListener("click",function(){hideAllGates();pushCloudNow();unlockApp();toast("Datos de este teléfono subidos a tu cuenta")});
 $("migrateFresh").addEventListener("click",function(){hideAllGates();resetLocalState();pushCloudNow();unlockApp()});
-$("signOutBtn").addEventListener("click",function(){askConfirm("¿Cerrar sesión?","Tus datos quedan en la nube y volverás a verlos al entrar.",function(){if(cloud.ref){try{cloud.ref.off()}catch(e){}}cloud.subscribed=false;firebase.auth().signOut().then(function(){toast("Sesión cerrada")})},"Cerrar sesión")});
+$("signOutBtn").addEventListener("click",function(){askConfirm("¿Cerrar sesión?","Tus datos quedan en la nube y volverás a verlos al entrar.",function(){if(cloud.ref){try{cloud.ref.off()}catch(e){}}cloud.subscribed=false;explicitSignOut=true;firebase.auth().signOut().then(function(){toast("Sesión cerrada")})},"Cerrar sesión")});
 window.addEventListener("pagehide",function(){if(cloud.dirty)pushCloudNow()});
 document.addEventListener("visibilitychange",function(){if(document.visibilityState==="hidden"&&cloud.dirty)pushCloudNow()});
 function initCuenta(){
-  if(!window.firebase||!firebase.initializeApp||!firebase.auth||!firebase.database){$("authOfflineBtn").hidden=false;setAuthBusy(false);showOnly("authGate");showErr("authErr","No se pudo cargar el acceso. Revisa tu conexión y recarga, o entra sin cuenta.");return}
+  if(!window.firebase||!firebase.initializeApp||!firebase.auth||!firebase.database){$("authOfflineBtn").hidden=false;setAuthBusy(false);setAuthRestoring(false);showOnly("authGate");showErr("authErr","No se pudo cargar el acceso. Revisa tu conexión y recarga, o entra sin cuenta.");return}
   try{firebase.initializeApp(FB_CONFIG)}catch(e){}
-  firebase.auth().onAuthStateChanged(onUser);
+  var auth=firebase.auth();
+  function listen(){auth.onAuthStateChanged(onUser)}
+  if(auth.setPersistence&&firebase.auth.Auth&&firebase.auth.Auth.Persistence){auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL).then(listen,listen)}else listen(); /* persistencia LOCAL explícita: la sesión se recuerda entre cargas y al ir y volver de la Pro en esta misma dirección */
 }
 
 /* ============ Arranque ============ */
@@ -820,6 +832,7 @@ $("todayLabel").textContent=new Date().toLocaleDateString("es-VE",{weekday:"long
 $("saleDate").value=todayStr(); $("orderDate").value=todayStr();
 formSizes=[]; renderSizeRows();
 paintStore(); renderAll(); initFx();
+if(localOwner())setAuthRestoring(true); /* este equipo ya entró antes: se restaura la sesión sin volver a mostrar el formulario de acceso */
 showOnly("authGate"); /* la puerta de acceso es lo primero que se ve */
 setAuthBusy(true);
 initCuenta();
