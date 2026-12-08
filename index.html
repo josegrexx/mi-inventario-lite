@@ -776,11 +776,11 @@
         return query.split(/\s+/).every(function (w) { return hay.indexOf(w) !== -1; });
       }
       function parseStock(v) {
-        var s = String(v == null ? "" : v).trim();
-        if (s.charAt(0) === "-") return NaN;
-        var d = s.replace(/[^0-9]/g, "");
-        if (!d) return NaN;
-        return parseInt(d, 10);
+        var s = String(v == null ? "" : v).trim().replace(",", ".");
+        if (!s) return NaN;
+        var n = Number(s);
+        if (!isFinite(n) || n < 0) return NaN;
+        return Math.floor(n);
       }
       function pad(n) { return String(n).padStart(2, "0"); }
       function toStr(d) { return d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate()); }
@@ -1272,8 +1272,11 @@
       }
       function refreshProductSelects() {
         var sv = $("saleProductSel").value, ov = $("orderProductSel").value;
+        var ss = $("saleSize").value, os = $("orderSize").value;
         productOptions($("saleProductSel"), sv);
         productOptions($("orderProductSel"), ov);
+        updateSaleSizeField(ss);
+        updateOrderSizeField(os);
       }
       function sizeOptions(sel, p, selected) {
         sel.innerHTML = (p.tallas || []).map(function (t) {
@@ -1344,9 +1347,10 @@
         if (has) sizeOptions($("saleSize"), p, selected || "");
         updateSaleStockHint();
       }
+      var saleTotalManual = false;
       function updateSaleTotal() {
         var q = int($("saleQty").value, 0), pr = num($("salePrice").value, NaN);
-        if (q > 0 && isFinite(pr)) $("saleTotal").value = Math.round(q * pr * 100) / 100;
+        if (q > 0 && isFinite(pr) && (!saleTotalManual || $("saleTotal").value === "")) $("saleTotal").value = Math.round(q * pr * 100) / 100;
         updateSaleBsHint(); updateSaleStockHint();
       }
       function updateSaleBsHint() {
@@ -1382,10 +1386,11 @@
       $("saleSize").addEventListener("change", updateSaleStockHint);
       $("saleQty").addEventListener("input", updateSaleTotal);
       $("salePrice").addEventListener("input", updateSaleTotal);
-      $("saleTotal").addEventListener("input", updateSaleBsHint);
+      $("saleTotal").addEventListener("input", function () { saleTotalManual = true; updateSaleBsHint(); });
 
       function resetSaleForm() {
         $("saleForm").reset();
+        saleTotalManual = false;
         $("saleSizeField").hidden = true; $("saleSize").innerHTML = "";
         $("saleId").value = ""; $("saleQty").value = 1; $("saleDate").value = todayStr();
         setSaleChannel("WhatsApp");
@@ -1479,6 +1484,7 @@
           $("salePrice").value = s.precio || "";
           updateSaleSizeField(s.talla || "");
           $("saleTotal").value = s.total;
+          saleTotalManual = true;
           setSaleChannel(s.canal); $("saleDate").value = s.fecha; $("saleNote").value = s.nota || "";
           $("saleFormTitle").textContent = "Editar venta";
           $("saleSubmit").textContent = "Guardar cambios";
@@ -1515,10 +1521,11 @@
         if (has) sizeOptions($("orderSize"), p, selected || "");
         updateOrderStockHint();
       }
+      var orderAmountManual = false;
       function updateOrderAmount() {
         var p = findProduct($("orderProductSel").value);
         var q = int($("orderQty").value, 0);
-        if (p && q > 0) $("orderAmount").value = Math.round(q * (p.precio || 0) * 100) / 100;
+        if (p && q > 0 && (!orderAmountManual || $("orderAmount").value === "")) $("orderAmount").value = Math.round(q * (p.precio || 0) * 100) / 100;
         updateOrderBsHint(); updateOrderStockHint();
       }
       function updateOrderBsHint() {
@@ -1553,10 +1560,11 @@
       });
       $("orderSize").addEventListener("change", updateOrderStockHint);
       $("orderQty").addEventListener("input", updateOrderAmount);
-      $("orderAmount").addEventListener("input", updateOrderBsHint);
+      $("orderAmount").addEventListener("input", function () { orderAmountManual = true; updateOrderBsHint(); });
 
       function resetOrderForm() {
         $("orderForm").reset();
+        orderAmountManual = false;
         $("orderSizeField").hidden = true; $("orderSize").innerHTML = "";
         $("orderId").value = ""; $("orderQty").value = 1; $("orderDate").value = todayStr();
         $("orderStatusField").hidden = true;
@@ -1678,6 +1686,7 @@
           $("orderProduct").value = o3.producto;
           updateOrderSizeField(o3.talla || "");
           $("orderQty").value = o3.cantidad; $("orderAmount").value = o3.monto;
+          orderAmountManual = true;
           $("orderDate").value = o3.fecha; $("orderNote").value = o3.nota || "";
           $("orderStatusField").hidden = false;
           $("orderStatus").value = o3.estado || "pendiente";
@@ -1803,6 +1812,7 @@
          «Lite» del encabezado se reabre la pantalla cuando se quiera. */
       var versionChosen = false;
       var pendingUnlock = false;
+      var entryUid = null;   /* uid cuyo flujo de entrada ya corrió en esta sesión */
       function openVersionGate() {
         $("versionGateCancel").hidden = pendingUnlock;
         $("versionGate").hidden = false;
@@ -1866,8 +1876,24 @@
         messagingSenderId: "246224153576",
         appId: "1:246224153576:web:ac1f3a65901495fa31125d"
       };
-      var cloud = { user: null, ref: null, subscribed: false, applying: false, timer: null, mode: "entrar" };
+      var cloud = { user: null, ref: null, subscribed: false, applying: false, timer: null, mode: "entrar", dirty: false };
       function accountEmail() { return cloud.user ? (cloud.user.email || "") : ""; }
+      /* Dueño local de los datos guardados en este teléfono: si entra otra
+         cuenta distinta, esos datos NO se le ofrecen para subir (no son
+         suyos) ni se mezclan con su cuenta. */
+      var OWNER_KEY = "mi-inventario-owner-v1";
+      function localOwner() { try { return String(localStorage.getItem(OWNER_KEY) || ""); } catch (e) { return ""; } }
+      function setLocalOwner(u) { try { if (u) localStorage.setItem(OWNER_KEY, u); else localStorage.removeItem(OWNER_KEY); } catch (e) {} }
+      function resetLocalState() {
+        cloud.applying = true;
+        state = { products: [], sales: [], orders: [], expenses: [], suppliers: [] };
+        rawTablero = {};
+        setStoreName(""); setStorePhone(""); setStoreLogo("");
+        try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) {}
+        cloud.applying = false;
+        paintStoreName();
+        renderAll();
+      }
       function isValidEmail(v) { return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(v || "").trim()); }
       function stableStr(o) {
         if (o === null || typeof o !== "object") return JSON.stringify(o);
@@ -1909,6 +1935,7 @@
       function applyCloudData(data) {
         rawCloud = data ? JSON.parse(JSON.stringify(data)) : null;
         rawTablero = (data && data.tablero && typeof data.tablero === "object") ? data.tablero : {};
+        if (cloud.user) setLocalOwner(cloud.user.uid);
         var p = normalizePayload(data);
         cloud.applying = true;
         state = p.tablero;
@@ -1922,12 +1949,16 @@
       }
       function scheduleCloudPush() {
         if (!cloud || cloud.applying || !cloud.user || !cloud.ref) return;
+        cloud.dirty = true;
         setSyncStatus("Guardando en la nube…");
         clearTimeout(cloud.timer);
         cloud.timer = setTimeout(pushCloudNow, 900);
       }
       function pushCloudNow() {
         if (!cloud.user || !cloud.ref) return;
+        cloud.dirty = false;
+        clearTimeout(cloud.timer);
+        setLocalOwner(cloud.user.uid);
         var p = payloadNow();
         p.actualizado = Date.now();
         rawCloud = JSON.parse(JSON.stringify(p));
@@ -1947,6 +1978,8 @@
         });
       }
       function showAuthGate() {
+        $("migrateGate").hidden = true;
+        $("storeGate").hidden = true;
         $("versionGate").hidden = true;
         var rBox = $("recoverBox"); if (rBox) rBox.hidden = true;
         var rOk = $("recoverOk"); if (rOk) { rOk.textContent = ""; rOk.classList.remove("show"); }
@@ -1957,7 +1990,9 @@
       function hideAuthGate() { $("authGate").hidden = true; refreshGateChrome(); }
       function unlockApp() {
         hideAuthGate();
-        $("migrateGate").hidden = true; refreshGateChrome();
+        $("migrateGate").hidden = true;
+        $("storeGate").hidden = true;
+        refreshGateChrome();
         paintAccount();
         paintStoreName();
         renderAll();
@@ -1970,20 +2005,26 @@
       }
       function showMigrateGate() {
         hideAuthGate();
+        $("storeGate").hidden = true;
+        $("versionGate").hidden = true;
         $("migrateGate").hidden = false;
         refreshGateChrome();
       }
       function onUser(user) {
         setAuthBusy(false);
         if (!user) {
+          entryUid = null;
           cloud.user = null; cloud.ref = null; cloud.subscribed = false;
           versionChosen = false; pendingUnlock = false;
-          $("migrateGate").hidden = true;
-          $("versionGate").hidden = true;
           paintAccount();
           showAuthGate();
           return;
         }
+        /* El flujo de entrada corre UNA sola vez por sesión y cuenta: si el
+           aviso de sesión se repite para el mismo usuario, no se vuelve a
+           pasar por las puertas (nada de rebotar entre pantallas). */
+        if (entryUid === user.uid) { cloud.user = user; paintAccount(); return; }
+        entryUid = user.uid;
         cloud.user = user;
         cloud.ref = firebase.database().ref("users/" + user.uid);
         subscribeCloud();
@@ -2000,6 +2041,12 @@
             applyCloudData(data);
             unlockApp();
             toast("Sesión iniciada: tus datos de la nube están cargados");
+          } else if (localHasData() && localOwner() && localOwner() !== user.uid) {
+            /* Los datos de este teléfono son de OTRA cuenta: no se ofrecen
+               para subir ni se mezclan; esta cuenta empieza con lo suyo. */
+            resetLocalState();
+            pushCloudNow();
+            unlockApp();
           } else if (localHasData()) {
             rawCloud = data || null;
             rawTablero = (data && data.tablero) || {};
@@ -2130,12 +2177,7 @@
       });
       $("migrateFresh").addEventListener("click", function () {
         $("migrateGate").hidden = true; refreshGateChrome();
-        cloud.applying = true;
-        state = { products: [], sales: [], orders: [], expenses: [], suppliers: [] };
-        rawTablero = {};
-        setStoreName(""); setStorePhone(""); setStoreLogo("");
-        try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) {}
-        cloud.applying = false;
+        resetLocalState();
         pushCloudNow();
         unlockApp();
       });
@@ -2146,9 +2188,17 @@
           firebase.auth().signOut().then(function () { toast("Sesión cerrada"); });
         }, "Cerrar sesión");
       });
+      /* Si la app se cierra con un guardado en la nube pendiente (la subida
+         espera 900 ms), se sube de inmediato para no perder el último
+         cambio al volver a entrar. */
+      window.addEventListener("pagehide", function () { if (cloud.dirty) pushCloudNow(); });
+      document.addEventListener("visibilitychange", function () {
+        if (document.visibilityState === "hidden" && cloud.dirty) pushCloudNow();
+      });
       function initCuenta() {
         if (!window.firebase || !firebase.initializeApp || !firebase.auth || !firebase.database) {
           var b = $("authOfflineBtn"); if (b) b.hidden = false;
+          setAuthBusy(false);
           showAuthGate();
           showErr("authErr", "No se pudo cargar el acceso a la cuenta. Revisa tu conexión a internet y recarga la página, o entra sin cuenta para usar la app solo en este teléfono.");
           return;
@@ -2166,6 +2216,12 @@
       paintStoreName();
       renderAll();
       initFx();
+      /* La puerta de acceso es lo primero que se ve, desde el arranque:
+         una sola pantalla de inicio de sesión, sin mostrar la app antes
+         ni rebotar entre puertas. Si ya hay sesión guardada, el aviso de
+         Firebase la pasa solo, sin pedir las credenciales otra vez. */
+      showAuthGate();
+      setAuthBusy(true);
       initCuenta();
     })();
     </script>
